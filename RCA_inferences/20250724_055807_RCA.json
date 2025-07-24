@@ -1,0 +1,9 @@
+{
+  "causalnex": {
+    "root_causes": ["node_cpu_seconds_total", "ran_dl_throughput"]
+  },
+  "shap": ["node_cpu_seconds_total"],
+  "ml_based": {
+    "root_causes": ["ran_dl_throughput"]
+  }
+}
