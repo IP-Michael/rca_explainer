@@ -1,8 +1,10 @@
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain.prompts import PromptTemplate
-from langchain.chains import RetrievalQA
+import os
+import json
+import requests
+from datetime import datetime
+from dotenv import load_dotenv
+
 from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain_community.llms import Ollama
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.vectorstores import Chroma
 from langchain_community.document_loaders import (
@@ -11,12 +13,10 @@ from langchain_community.document_loaders import (
     UnstructuredMarkdownLoader
 )
 
-import os
-import json
-from datetime import datetime
-from dotenv import load_dotenv
-
 load_dotenv()
+
+GEMINI_API_KEY = os.getenv("GOOGLE_API_KEY")
+GEMINI_MODEL = "gemini-2.0-flash"  # or gemini-pro if allowed
 
 def get_feature_metadata(feature_name):
     dummy_metadata = {
@@ -70,24 +70,6 @@ def index_documents():
     vectordb = Chroma.from_documents(documents=docs, embedding=embedding, persist_directory=persist_dir)
     print(f"Indexed {len(docs)} chunks from documents into ChromaDB.")
 
-def build_rag_chain(llm_choice="ollama"):
-    embedding = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
-    vectordb = Chroma(persist_directory="./chroma_rag_index", embedding_function=embedding)
-    retriever = vectordb.as_retriever(search_type="mmr", k=3)
-
-    if llm_choice == "gemini":
-        llm = ChatGoogleGenerativeAI(
-            model="gemini-pro",
-            temperature=0.3,
-            google_api_key=os.getenv("GOOGLE_API_KEY")
-        )
-    elif llm_choice == "ollama":
-        llm = Ollama(model="llama3", temperature=0.3)
-    else:
-        raise ValueError("Unsupported LLM selected")
-
-    return RetrievalQA.from_chain_type(llm=llm, retriever=retriever)
-
 def load_latest_rca_json():
     rca_dir = "RCA_inferences"
     rca_files = [f for f in os.listdir(rca_dir) if f.endswith("_RCA.json")]
@@ -98,12 +80,36 @@ def load_latest_rca_json():
     with open(os.path.join(rca_dir, latest_file), "r") as f:
         return json.load(f)
 
-def run_pipeline_from_rca_file(llm_choice="ollama"):
+def query_gemini(prompt):
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    headers = {"Content-Type": "application/json"}
+    payload = {
+        "contents": [
+            {
+                "parts": [{"text": prompt}]
+            }
+        ]
+    }
+
+    response = requests.post(url, headers=headers, json=payload)
+    if response.status_code == 200:
+        data = response.json()
+        return data["candidates"][0]["content"]["parts"][0]["text"]
+    else:
+        return f"[ERROR] Gemini API {response.status_code}: {response.text}"
+
+def run_pipeline_from_rca_file():
+    from langchain_community.embeddings import HuggingFaceEmbeddings
+    from langchain_community.vectorstores import Chroma
+
     rca_data = load_latest_rca_json()
-    chain = build_rag_chain(llm_choice=llm_choice)
+
+    embedding = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+    vectordb = Chroma(persist_directory="./chroma_rag_index", embedding_function=embedding)
+    retriever = vectordb.as_retriever(search_type="mmr", k=3)
 
     html_lines = ["<html><head><title>RCA Explainability Report</title></head><body>",
-                  f"<h1>Explainability Report - LLM: {llm_choice.upper()}</h1>"]
+                  f"<h1>Explainability Report - LLM: Gemini REST</h1>"]
 
     for method, result in rca_data.items():
         html_lines.append(f"<h2>Method: {method}</h2>")
@@ -119,18 +125,27 @@ def run_pipeline_from_rca_file(llm_choice="ollama"):
                 html_lines.append(f"<p>No metadata for {feature}, skipped.</p>")
                 continue
 
-            query = f"""
+            # Get background from retriever
+            docs = retriever.get_relevant_documents(feature)
+            background = "\n".join([doc.page_content for doc in docs])
+
+            prompt = f"""
+            You are an RCA assistant. Use the following information to provide a root cause explanation.
+
             Feature: {feature}
             Component: {meta.get("component", "Unknown")}
             Description: {meta.get("description", "N/A")}
             Unit: {meta.get("unit", "N/A")}
             Expected Range: {meta.get("normal_range", "N/A")}
 
+            Context:
+            {background}
+
             Explain what this metric means, why an anomaly in this metric is problematic,
             how it affects the system, and suggest mitigation strategies.
             """
 
-            explanation = chain.invoke({"query": query})
+            explanation = query_gemini(prompt)
             html_lines.append(f"<h3>Feature: {feature}</h3>")
             html_lines.append(f"<pre>{explanation}</pre>")
 
@@ -145,4 +160,4 @@ def run_pipeline_from_rca_file(llm_choice="ollama"):
 
 if __name__ == "__main__":
     index_documents()
-    run_pipeline_from_rca_file(llm_choice="gemini")
+    run_pipeline_from_rca_file()

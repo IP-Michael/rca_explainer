@@ -1,9 +1,33 @@
-from langchain_google_genai import ChatGoogleGenerativeAI
 import os
+import requests
+import json
 from dotenv import load_dotenv
 
 load_dotenv()
-llm = ChatGoogleGenerativeAI(model="gemini-pro", temperature=0.3, google_api_key=os.getenv("GOOGLE_API_KEY"))
+GEMINI_API_KEY = os.getenv("GOOGLE_API_KEY")  # Or paste directly if needed
 
-response = llm.invoke("What is RAN downlink throughput?")
-print(response)
+url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={GEMINI_API_KEY}"
+
+headers = {
+    "Content-Type": "application/json"
+}
+
+payload = {
+    "contents": [
+        {
+            "parts": [
+                {
+                    "text": "Explain how AI works in a few words"
+                }
+            ]
+        }
+    ]
+}
+
+response = requests.post(url, headers=headers, data=json.dumps(payload))
+
+if response.status_code == 200:
+    data = response.json()
+    print("🔹 Gemini Response:\n", data["candidates"][0]["content"]["parts"][0]["text"])
+else:
+    print(f"❌ Error {response.status_code}: {response.text}")
