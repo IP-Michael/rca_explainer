@@ -1,6 +1,51 @@
+# Environment & secrets
+.env
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Large data directories
 docs/
 tmp/
+tmp_pdfs/
+tmp_graph/
+temp_pdfs/
+temp_oran_pdfs/
+output/
+3gpp/
+3gpp_pdfs/
+oran_specifications_latest/
+oran_downloads/
+oran_specs_filtered/
+downloads/
+imagegeneration/
+kg_output/
+kg_oran_latest_output/
+kg_results/
+ablation_results/
+bad_files/
+checking/
+extras/
+sample_output/
+
+# Vector & KG stores
 chroma_rag_index/
 
-.env
+# Generated RCA outputs
+RCA_inferences/
+RCA_Explanations/
+
+# Generated data files
+*.csv
+*.pkl
+*.jsonl
+*.png
 *.html
+metrics_description.json
+example.docx
+
+# Core pipeline (excluded from public repo)
+RCA_RAG_Pipeline.py
+requirements.txt
